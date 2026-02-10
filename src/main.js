@@ -227,7 +227,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Export SVG
-  document.getElementById('exportSVG').addEventListener('click', () => {
+  document.getElementById('exportSVG').addEventListener('click', async () => {
     const svgEl = preview.querySelector('svg');
     if (!svgEl) return;
     const svgClone = svgEl.cloneNode(true);
@@ -235,6 +235,9 @@ document.addEventListener('DOMContentLoaded', () => {
     svgClone.removeAttribute('height');
     svgClone.setAttribute('width', svgEl.viewBox.baseVal.width);
     svgClone.setAttribute('height', svgEl.viewBox.baseVal.height);
+
+    await inlineImages(svgClone);
+
     const blob = new Blob([new XMLSerializer().serializeToString(svgClone)], {type: 'image/svg+xml'});
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -244,8 +247,31 @@ document.addEventListener('DOMContentLoaded', () => {
     URL.revokeObjectURL(url);
   });
 
+  // Inline all external images in an SVG clone as base64 data URIs
+  async function inlineImages(svgClone) {
+    const images = svgClone.querySelectorAll('image');
+    const promises = Array.from(images).map(async (imgEl) => {
+      const href = imgEl.getAttribute('href') || imgEl.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      if (!href || href.startsWith('data:')) return;
+      try {
+        const resp = await fetch(href);
+        const blob = await resp.blob();
+        const dataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result);
+          reader.readAsDataURL(blob);
+        });
+        imgEl.setAttribute('href', dataUrl);
+        imgEl.removeAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      } catch (e) {
+        console.warn('Failed to inline image:', href, e);
+      }
+    });
+    await Promise.all(promises);
+  }
+
   // Export PNG
-  document.getElementById('exportPNG').addEventListener('click', () => {
+  document.getElementById('exportPNG').addEventListener('click', async () => {
     const svgEl = preview.querySelector('svg');
     if (!svgEl) return;
     const viewBox = svgEl.viewBox.baseVal;
@@ -254,6 +280,9 @@ document.addEventListener('DOMContentLoaded', () => {
     svgClone.removeAttribute('height');
     svgClone.setAttribute('width', viewBox.width);
     svgClone.setAttribute('height', viewBox.height);
+
+    await inlineImages(svgClone);
+
     const svgData = new XMLSerializer().serializeToString(svgClone);
     const img = new Image();
     const canvas = document.createElement('canvas');
